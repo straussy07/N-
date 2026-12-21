@@ -626,3 +626,33 @@ header .brand {
     padding: 0;
   }
 }
+.choose h1 {
+  margin: 0 0 32px;
+  letter-spacing: -0.04em;
+}
+.choose .duo button {
+  flex-direction: column;
+  gap: 0;
+  font-size: 18px;
+}
+.choose .duo button:hover .avatar,
+.choose .duo button:focus-visible .avatar {
+  outline: 2px solid white;
+  outline-offset: 4px;
+}
+.login .loginFace {
+  margin: 0 auto 12px;
+  width: 74px;
+  height: 74px;
+  font-size: 28px;
+}
+.login form label {
+  display: block;
+  margin-top: 24px;
+}
+.switchUser {
+  width: 100%;
+  margin-top: 22px;
+  color: #56565d;
+  font-size: 15px;
+}

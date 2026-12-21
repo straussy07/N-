@@ -162,16 +162,22 @@ async function handle(req, env, ctx) {
       401,
     );
     const token = crypto.randomUUID(),
-      ttl = 90 * 86400;
+      access = crypto.randomUUID(),
+      ttl = 86400;
+    const previous = req.headers
+      .get("cookie")
+      ?.match(/(?:^|; *)ne=([a-f0-9-]{36})(?:;|$)/)?.[1];
+    if (previous) await bucket.delete("session/" + previous);
     await bucket.put(
       "session/" + token,
       JSON.stringify({
         who,
+        access,
         expires: Date.now() + ttl * 1000,
         proof: await hash(token + credentials[who].verifier),
       }),
     );
-    return reply({ who }, 200, cookie(token, ttl));
+    return reply({ who, access }, 200, cookie(token, ttl));
   }
   const token = req.headers
     .get("cookie")
@@ -180,6 +186,11 @@ async function handle(req, env, ctx) {
     token && (await (await bucket.get("session/" + token))?.json());
   check(
     session &&
+      session.access &&
+      ((!write &&
+        (url.pathname === "/api/avatar" ||
+          (url.pathname === "/api" && url.searchParams.get("photo")))) ||
+        req.headers.get("x-ne-access") === session.access) &&
       session.expires > Date.now() &&
       session.proof === (await hash(token + credentials[session.who].verifier)),
     "Connexion requise.",

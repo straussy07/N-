@@ -380,7 +380,7 @@ function Album({ who, logout }) {
                     <button
                       className="myFace"
                       aria-label="Modifier ma photo de profil"
-                      onClick={() => open(account)}
+                      onClick={() => open("Ma photo de profil")}
                     >
                       {avatar(i)}
                       <span>
@@ -399,7 +399,12 @@ function Album({ who, logout }) {
               <Plus />
               Ajouter une sortie
             </button>
-            <button className="profileLink" onClick={() => open(account)}>
+            <button
+              className="profileLink"
+              onClick={() =>
+                open(portraits[who] ? account : "Ma photo de profil")
+              }
+            >
               {portraits[who] ? "Mon profil" : "Ajouter ma photo de profil"}
             </button>
           </div>
@@ -803,16 +808,17 @@ const reg =
   "serviceWorker" in navigator
     ? navigator.serviceWorker.register("/sw.js").catch(() => null)
     : null;
+let access = "";
 async function api(path = "", data?: any) {
   const r = await fetch(
     "/api" + path,
     data
       ? {
           method: "POST",
-          headers: { "x-album": "1" },
+          headers: { "x-album": "1", "x-ne-access": access },
           body: data instanceof FormData ? data : JSON.stringify(data),
         }
-      : { cache: "no-store" },
+      : { cache: "no-store", headers: { "x-ne-access": access } },
   );
   const out = await r.json();
   if (!r.ok) {
@@ -859,74 +865,111 @@ async function toggle(enable: boolean) {
   }
 }
 function Root() {
-  const [user, setUser] = useState(-2),
-    [profile, P] = useState(0),
+  const [user, setUser] = useState(-1),
+    [profile, P] = useState(-1),
     [err, E] = useState(""),
     [busy, U] = useState(false);
+  function reset() {
+    access = "";
+    setUser(-1);
+    P(-1);
+    E("");
+    U(false);
+  }
   useEffect(() => {
-    const expired = () => setUser(-1);
-    window.addEventListener("expired", expired);
-    api()
-      .then((x) => setUser(x.who))
-      .catch((e) => {
-        if (e.message !== "Connexion requise.") E(e.message);
-        expired();
-      });
-    return () => window.removeEventListener("expired", expired);
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    window.addEventListener("expired", reset);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("expired", reset);
+      window.removeEventListener("pageshow", restore);
+    };
   }, []);
-  if (user >= 0) return <Album who={user} logout={() => setUser(-1)} />;
+  if (user >= 0) return <Album who={user} logout={reset} />;
   return (
     <section className="login">
       <div>
         <img src="/logo.svg" alt="Noah & Émilie" />
-        {user === -1 && (
+        {profile < 0 ? (
+          <section className="choose">
+            <h1>Qui se connecte ?</h1>
+            <div className="duo">
+              {names.map((name, i) => (
+                <button type="button" key={name} onClick={() => P(i)}>
+                  <span aria-hidden="true" className={"avatar person" + i}>
+                    {name[0]}
+                  </span>
+                  <b>{name}</b>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : (
           <form
+            key={profile}
             onSubmit={async (e) => {
               e.preventDefault();
+              if (busy) return;
+              const password = new FormData(e.currentTarget).get("pass");
               U(true);
               E("");
               try {
-                const password = new FormData(e.currentTarget).get("pass");
                 const out = await api("/login", { who: profile, password });
+                if (out.who !== profile || !out.access)
+                  throw Error(
+                    "La mise à jour du serveur est incomplète. Vérifie worker.js.",
+                  );
+                access = out.access;
                 setUser(out.who);
               } catch (e) {
-                E(e.message);
+                E(
+                  e instanceof Error
+                    ? e.message
+                    : "Connexion impossible. Réessaie.",
+                );
               } finally {
                 U(false);
               }
             }}
           >
-            <h1>Notre album</h1>
-            <div className="profiles">
-              {names.map((name, i) => (
-                <button
-                  type="button"
-                  aria-pressed={i === profile}
-                  key={i}
-                  onClick={() => P(i)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
+            <span
+              aria-hidden="true"
+              className={"avatar loginFace person" + profile}
+            >
+              {names[profile][0]}
+            </span>
+            <h1>{names[profile]}</h1>
             <input
               type="hidden"
               name="username"
               value={names[profile]}
               autoComplete="username"
             />
-            <input
-              aria-label="Mot de passe"
-              required
-              name="pass"
-              type="password"
-              autoComplete="current-password"
-              placeholder="Ton mot de passe"
-            />
+            <label>
+              Mot de passe
+              <input
+                required
+                autoFocus
+                name="pass"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Ton mot de passe"
+              />
+            </label>
+            {err && <p role="alert">{err}</p>}
             <button disabled={busy} className="primary">
               {busy ? "Connexion…" : "Ouvrir l’album"}
             </button>
-            {err && <p role="alert">{err}</p>}
+            <button
+              className="switchUser"
+              type="button"
+              disabled={busy}
+              onClick={reset}
+            >
+              Changer de profil
+            </button>
           </form>
         )}
       </div>
