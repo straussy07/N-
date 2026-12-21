@@ -1,5 +1,5 @@
 {
-  "name": "noah-emilie",
+  "name": "ne",
   "compatibility_date": "2026-05-01",
   "main": "worker.js",
   "assets": {
@@ -7,7 +7,10 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api", "/api/*"],
   },
-  "r2_buckets": [{ "binding": "ALBUM", "bucket_name": "noah-emilie-photos" }],
+  "durable_objects": {
+    "bindings": [{ "name": "JOURNAL", "class_name": "Journal" }],
+  },
+  "migrations": [{ "tag": "ne-v1", "new_sqlite_classes": ["Journal"] }],
   "ratelimits": [
     {
       "name": "LOGIN",

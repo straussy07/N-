@@ -281,6 +281,13 @@ async function handle(req, env, ctx) {
 export default {
   async fetch(req, env, ctx) {
     try {
+      if (env.JOURNAL) {
+        if (!new URL(req.url).pathname.startsWith("/api"))
+          return env.ASSETS.fetch(req);
+        return await env.JOURNAL.get(env.JOURNAL.idFromName("album")).fetch(
+          req,
+        );
+      }
       return await handle(req, env, ctx);
     } catch (e) {
       if (e instanceof Response) return e;
@@ -292,3 +299,85 @@ export default {
     }
   },
 };
+
+// Les données du duo restent dans un seul Durable Object SQLite.
+// Des fragments de 512 Kio évitent la limite SQLite par ligne.
+class AlbumSQLite {
+  constructor(storage) {
+    this.storage = storage;
+    this.sql = storage.sql;
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS album_parts (k TEXT, part INTEGER, version TEXT, data BLOB, PRIMARY KEY(k,part))",
+    );
+  }
+  async get(key) {
+    const rows = this.sql
+      .exec("SELECT version,data FROM album_parts WHERE k=? ORDER BY part", key)
+      .toArray();
+    if (!rows.length) return null;
+    const bytes = new Uint8Array(
+      rows.reduce((n, r) => n + r.data.byteLength, 0),
+    );
+    let offset = 0;
+    for (const row of rows) {
+      bytes.set(new Uint8Array(row.data), offset);
+      offset += row.data.byteLength;
+    }
+    return {
+      etag: rows[0].version,
+      body: bytes.buffer,
+      json: () => JSON.parse(new TextDecoder().decode(bytes)),
+    };
+  }
+  async put(key, value, options = {}) {
+    const bytes =
+      typeof value === "string"
+        ? new TextEncoder().encode(value)
+        : new Uint8Array(value);
+    const size = 524288;
+    return this.storage.transactionSync(() => {
+      const previous = this.sql
+        .exec("SELECT version FROM album_parts WHERE k=? AND part=0", key)
+        .toArray()[0];
+      const condition = options.onlyIf;
+      if (condition?.etagDoesNotMatch === "*" && previous) return null;
+      if (condition?.etagMatches && condition.etagMatches !== previous?.version)
+        return null;
+      const etag = crypto.randomUUID();
+      this.sql.exec("DELETE FROM album_parts WHERE k=?", key);
+      for (let pos = 0; pos < bytes.length; pos += size) {
+        this.sql.exec(
+          "INSERT INTO album_parts(k,part,version,data) VALUES(?,?,?,?)",
+          key,
+          pos / size,
+          etag,
+          bytes.slice(pos, pos + size).buffer,
+        );
+      }
+      return { etag };
+    });
+  }
+  async delete(key) {
+    this.sql.exec("DELETE FROM album_parts WHERE k=?", key);
+  }
+}
+export class Journal {
+  constructor(state, env) {
+    this.state = state;
+    this.env = {
+      ALBUM: new AlbumSQLite(state.storage),
+      LOGIN: env.LOGIN,
+      NOAH_PASSWORD: env.NOAH_PASSWORD,
+      EMILIE_PASSWORD: env.EMILIE_PASSWORD,
+    };
+  }
+  async fetch(req) {
+    try {
+      return await handle(req, this.env, this.state);
+    } catch (e) {
+      if (e instanceof Response) return e;
+      console.error(e.name, e.message);
+      return reply({ error: "Enregistrement impossible. Réessaie." }, 500);
+    }
+  }
+}
