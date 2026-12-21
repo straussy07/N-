@@ -1,0 +1,18 @@
+{
+  "name": "noah-emilie",
+  "compatibility_date": "2026-05-01",
+  "main": "worker.js",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*"],
+  },
+  "r2_buckets": [{ "binding": "ALBUM", "bucket_name": "noah-emilie-photos" }],
+  "ratelimits": [
+    {
+      "name": "LOGIN",
+      "namespace_id": "5012",
+      "simple": { "limit": 8, "period": 60 },
+    },
+  ],
+}

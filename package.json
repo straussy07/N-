@@ -1,0 +1,21 @@
+{
+  "name": "noah-emilie",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node build.js",
+    "dev": "npm run build && wrangler dev --inspector-port 9229",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
+    "lucide-react": "1.31.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.0",
+    "wrangler": "4.92.0"
+  }
+}
