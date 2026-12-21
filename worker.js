@@ -83,19 +83,56 @@ function clean(s, max) {
   check(typeof s === "string" && s.length <= max);
   return s.trim();
 }
+async function verifyPassword(password, record) {
+  const enc = new TextEncoder();
+  const material = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const result = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: enc.encode(record.salt),
+      iterations: 100000,
+      hash: "SHA-256",
+    },
+    material,
+    256,
+  );
+  const expected = Uint8Array.from(
+    atob(record.verifier.replaceAll("-", "+").replaceAll("_", "/") + "="),
+    (c) => c.charCodeAt(0),
+  );
+  const actual = new Uint8Array(result);
+  let diff = 0;
+  for (let i = 0; i < 32; i++) diff |= actual[i] ^ expected[i];
+  return diff === 0;
+}
 async function handle(req, env, ctx) {
   const url = new URL(req.url),
     bucket = env.ALBUM,
     write = req.method === "POST";
   if (!url.pathname.startsWith("/api")) return env.ASSETS.fetch(req);
+
   check(
-    bucket &&
-      env.NOAH_PASSWORD?.length >= 12 &&
-      env.EMILIE_PASSWORD?.length >= 12 &&
-      env.NOAH_PASSWORD !== env.EMILIE_PASSWORD,
-    "Configure les deux mots de passe distincts dans Cloudflare (12 caractères minimum).",
+    bucket,
+    "Stockage JOURNAL absent. Vérifie le fichier wrangler.jsonc sur GitHub.",
     503,
   );
+  check(env.LOGIN, "Le réglage LOGIN manque dans wrangler.jsonc.", 503);
+  const credentials = [
+    {
+      salt: "363b8b055a574254a3eaa5706b4bf437",
+      verifier: "KUiHDy0eOOmEDY_7hlZiSnu_CSf7dgYVAmM6zOjUI0k",
+    },
+    {
+      salt: "d4d9a0d730039305603b0ace4db14bac",
+      verifier: "E7qCdlbzvYymhfry9NLMjCB6E5v6l48cbH5U0bfx-Qs",
+    },
+  ];
   check(write || req.method === "GET");
   if (write)
     check(
@@ -104,7 +141,7 @@ async function handle(req, env, ctx) {
       "Origine refusée.",
       403,
     );
-  const pass = [env.NOAH_PASSWORD, env.EMILIE_PASSWORD];
+
   if (write && url.pathname === "/api/login") {
     check(
       (
@@ -120,8 +157,8 @@ async function handle(req, env, ctx) {
       [0, 1].includes(who) &&
         typeof password === "string" &&
         password.length <= 512 &&
-        (await hash(password)) === (await hash(pass[who])),
-      "Mot de passe incorrect.",
+        (await verifyPassword(password, credentials[who])),
+      "Mot de passe incorrect. Vérifie le prénom et les majuscules.",
       401,
     );
     const token = crypto.randomUUID(),
@@ -131,7 +168,7 @@ async function handle(req, env, ctx) {
       JSON.stringify({
         who,
         expires: Date.now() + ttl * 1000,
-        proof: await hash(token + pass[who]),
+        proof: await hash(token + credentials[who].verifier),
       }),
     );
     return reply({ who }, 200, cookie(token, ttl));
@@ -144,7 +181,7 @@ async function handle(req, env, ctx) {
   check(
     session &&
       session.expires > Date.now() &&
-      session.proof === (await hash(token + pass[session.who])),
+      session.proof === (await hash(token + credentials[session.who].verifier)),
     "Connexion requise.",
     401,
   );
@@ -367,8 +404,6 @@ export class Journal {
     this.env = {
       ALBUM: new AlbumSQLite(state.storage),
       LOGIN: env.LOGIN,
-      NOAH_PASSWORD: env.NOAH_PASSWORD,
-      EMILIE_PASSWORD: env.EMILIE_PASSWORD,
     };
   }
   async fetch(req) {
