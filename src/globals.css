@@ -425,8 +425,7 @@ header .brand {
 .login {
   min-height: 100dvh;
   background:
-    linear-gradient(#0005, #000b),
-    url(/4.jpg) center/cover;
+    radial-gradient(ellipse at 75% -10%, #70431d 0, transparent 50%), #141416;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -495,4 +494,135 @@ header .brand {
 }
 .tools button.active svg {
   color: #ce7400;
+}
+.avatar {
+  overflow: hidden;
+  text-shadow: none;
+  background: #34343b;
+}
+.avatar img {
+  border-radius: 50%;
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.avatar.person1 {
+  background: #ffb12b;
+  color: #271a0e;
+}
+.accountLink .avatar {
+  width: 26px;
+  height: 26px;
+}
+.waiting,
+.login {
+  width: 100vw;
+  min-height: 100dvh;
+  height: auto;
+  border-radius: 0;
+  background:
+    radial-gradient(ellipse at 75% -14%, #70431d 0, transparent 52%), #141416;
+  color: white;
+}
+.waiting {
+  display: block;
+}
+.first {
+  display: flex;
+  flex-direction: column;
+  min-height: inherit;
+  width: min(100%, 630px);
+  margin: auto;
+}
+.first header {
+  padding: max(18px, env(safe-area-inset-top)) 24px;
+}
+.invitation {
+  margin: auto;
+  padding: 28px 22px 80px;
+  text-align: center;
+  width: min(100%, 410px);
+}
+.invitation h1 {
+  font-size: clamp(31px, 8vw, 40px);
+  margin: 30px auto;
+  max-width: 350px;
+  text-wrap: balance;
+}
+.duo {
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+}
+.duo b {
+  display: block;
+  font-size: 16px;
+  margin-top: 12px;
+}
+.duo .avatar {
+  width: clamp(85px, 26vw, 114px);
+  height: auto;
+  aspect-ratio: 1;
+  font-size: 34px;
+  border: 3px solid #ffffff25;
+}
+.myFace {
+  position: relative;
+  display: flex;
+}
+.myFace > span:last-child {
+  background: white;
+  color: black;
+  border-radius: 50%;
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 33px;
+  height: 33px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px #0002;
+}
+.waiting .invitation .primary {
+  background: #ffaf22;
+  color: #161615;
+  gap: 9px;
+}
+.profileLink {
+  padding: 18px 4px;
+  color: #ddd;
+  font-size: 15px;
+}
+.profileHead {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding-bottom: 18px;
+}
+.profileHead .avatar {
+  width: 74px;
+  height: 74px;
+  font-size: 25px;
+}
+.editor canvas {
+  width: min(230px, 65vw);
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+  display: block;
+  margin: auto;
+}
+.editor p {
+  text-align: center;
+}
+.editor input[type="range"] {
+  accent-color: #222;
+}
+.login form {
+  color: #151515;
+}
+@media (min-width: 700px) {
+  body:has(.waiting, .login) {
+    padding: 0;
+  }
 }

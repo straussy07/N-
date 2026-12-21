@@ -1,11 +1,10 @@
 import { build } from "esbuild";
 import { cpSync, rmSync } from "node:fs";
 rmSync("dist", { recursive: true, force: true });
-cpSync("public", "dist", { recursive: true });
+cpSync("public", "dist", { recursive: true, filter: path => !/[0-8]\.jpg$/.test(path) });
 await build({
   entryPoints: ["src/page.tsx"],
   bundle: true,
-  external: ["/4.jpg"],
   jsx: "automatic",
   minify: true,
   outfile: "dist/app.js",

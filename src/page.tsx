@@ -23,18 +23,125 @@ type Entry = {
   notes: string[];
   messages: { who: number; text: string }[];
 };
-const sample: Entry = {
-  id: "demo",
-  title: "Le bowling",
-  place: "Colmar",
-  date: "2026-12-19",
-  photos: Array.from({ length: 9 }, (_, i) => String(i)),
-  scores: [5, 4],
-  notes: ["J’ai gagné, ça suffit.", "T’avais les barrières Noah"],
-  messages: [],
-};
-const src = (p: string) =>
-  p.length === 1 ? "/" + p + ".jpg" : "/api?photo=" + p;
+const src = (p: string) => "/api?photo=" + p;
+function PortraitEditor({ save, busy }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const [zoom, Z] = useState(1),
+    [pos, P] = useState([0.5, 0.5]),
+    [warning, W] = useState("");
+  const drag = useRef<number[] | null>(null);
+  const w = image?.naturalWidth || 1,
+    h = image?.naturalHeight || 1;
+  const size = Math.min(w, h) / zoom;
+  useEffect(() => {
+    if (!image || !ref.current) return;
+    const c = ref.current.getContext("2d")!;
+    c.fillStyle = "#151515";
+    c.fillRect(0, 0, 512, 512);
+    c.drawImage(
+      image,
+      (w - size) * pos[0],
+      (h - size) * pos[1],
+      size,
+      size,
+      0,
+      0,
+      512,
+      512,
+    );
+  }, [image, pos, zoom]);
+  async function pick(file: File) {
+    const url = URL.createObjectURL(file);
+    try {
+      W("");
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      Z(1);
+      P([0.5, 0.5]);
+      setImage(img);
+    } catch {
+      W("Image illisible. Essaie un JPEG ou un PNG.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  return (
+    <div className="editor">
+      {image && (
+        <>
+          <canvas
+            ref={ref}
+            width={512}
+            height={512}
+            onPointerDown={(e) => {
+              drag.current = [e.clientX, e.clientY, ...pos];
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!drag.current) return;
+              const [x, y, a, b] = drag.current,
+                ratio = size / e.currentTarget.clientWidth,
+                clamp = (n) => Math.max(0, Math.min(n, 1));
+              P([
+                w > size
+                  ? clamp(a - ((e.clientX - x) * ratio) / (w - size))
+                  : a,
+                h > size
+                  ? clamp(b - ((e.clientY - y) * ratio) / (h - size))
+                  : b,
+              ]);
+            }}
+            onLostPointerCapture={() => (drag.current = null)}
+          />
+          <p>Fais glisser la photo pour la recadrer.</p>
+          <label>
+            Zoom
+            <input
+              type="range"
+              min="1"
+              max="4"
+              step=".01"
+              value={zoom}
+              onChange={(e) => Z(+e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      <label className="pick">
+        <ImagePlus />
+        {image ? "Choisir une autre photo" : "Choisir une photo"}
+        <input
+          type="file"
+          accept="image/*"
+          disabled={busy}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) pick(f);
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {warning && <p role="alert">{warning}</p>}
+      {image && (
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() =>
+            ref.current?.toBlob(
+              (b) => (b ? save(b) : W("Impossible de convertir cette photo.")),
+              "image/jpeg",
+              0.9,
+            )
+          }
+        >
+          {busy ? "Enregistrement…" : "Enregistrer ma photo"}
+        </button>
+      )}
+    </div>
+  );
+}
 const dateLabel = (date: string) =>
   new Date(date + "T12:00").toLocaleDateString("fr-FR", {
     weekday: "long",
@@ -75,21 +182,20 @@ function Album({ who, logout }) {
     [busy, U] = useState(false),
     [error, E] = useState(""),
     [ready, R] = useState(false),
-    [demo, D] = useState(sample),
+    [portraits, portraitsSet] = useState(["", ""]),
     [files, F] = useState<File[]>([]);
   const start = useRef(0),
     strip = useRef<HTMLDivElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
-  const a = items.find((x) => x.id === id) || items[0] || demo,
-    example = a.id === "demo",
-    index = Math.min(n, a.photos.length - 1);
+  const a = items.find((x) => x.id === id) || items[0];
+  const index = a ? Math.min(n, a.photos.length - 1) : 0;
   const [alerts, A] = useState(false);
   const serial = useRef(0);
   async function refresh(target = "") {
     const seq = ++serial.current;
     const data = await api();
     if (serial.current !== seq) return;
-    if (!ready && !data.items.length) N(4);
+    portraitsSet(data.portraits || ["", ""]);
     if (!target && data.items.length)
       I((old) =>
         data.items.some((x) => x.id === old) ? old : data.items[0].id,
@@ -135,7 +241,7 @@ function Album({ who, logout }) {
   async function send(action: string, fields = {}, uploads: File[] = []) {
     const form = new FormData();
     form.set("action", action);
-    form.set("id", a.id);
+    form.set("id", a?.id || "");
     for (const [k, v] of Object.entries(fields)) form.set(k, String(v));
     if (uploads.length > 8) throw Error("8 photos maximum par envoi.");
     for (const file of uploads)
@@ -156,7 +262,7 @@ function Album({ who, logout }) {
           el.offsetLeft - strip.current!.clientWidth / 2 + el.clientWidth / 2,
         behavior: "smooth",
       });
-  }, [index, a.id]);
+  }, [index, a?.id]);
   useEffect(() => {
     if (mode) dialog.current?.showModal();
     else dialog.current?.close();
@@ -173,10 +279,6 @@ function Album({ who, logout }) {
     M("");
   }
   function rate(i: number, s = a.scores[i]) {
-    if (example) {
-      open(add);
-      return;
-    }
     if (i !== who) return;
     S(s);
     T(a.notes[i]);
@@ -202,18 +304,27 @@ function Album({ who, logout }) {
     del = "Supprimer cette photo ?",
     grid = "Nos sorties";
   const avatar = (i: number) => (
-    <span
-      className="avatar"
-      style={{
-        backgroundImage:
-          "url(" +
-          src(example ? (i ? "1" : "7") : a.photos[i % a.photos.length]) +
-          ")",
-      }}
-    >
-      {!example && names[i][0]}
+    <span className={"avatar person" + i}>
+      {portraits[i] ? (
+        <img
+          src={"/api/avatar?user=" + i + "&v=" + portraits[i]}
+          alt={names[i]}
+        />
+      ) : (
+        names[i][0]
+      )}
     </span>
   );
+  const changePortrait = (blob?: Blob) =>
+    run(async () => {
+      const fd = new FormData();
+      if (blob) fd.set("photo", blob, "portrait.jpg");
+      else fd.set("remove", "yes");
+      ++serial.current;
+      const data = await api("/avatar", fd);
+      if (!data.portraits) throw Error("Mets à jour worker.js.");
+      portraitsSet(data.portraits);
+    });
   const ratings = (
     score: number,
     click: (s: number) => void,
@@ -249,164 +360,194 @@ function Album({ who, logout }) {
       </section>
     );
   return (
-    <main>
-      <section
-        className="hero"
-        onTouchStart={(e) => (start.current = e.touches[0].clientX)}
-        onTouchEnd={(e) => {
-          const d = start.current - e.changedTouches[0].clientX;
-          if (Math.abs(d) > 45)
-            N(Math.max(0, Math.min(index + Math.sign(d), a.photos.length - 1)));
-        }}
-      >
-        <img key={a.photos[index]} src={src(a.photos[index])} alt={a.title} />
-        <header>
-          <button aria-label={grid} onClick={() => open(grid)}>
-            <LayoutGrid />
-          </button>
-          <img className="brand" src="/logo.svg" alt="Noah &amp; Émilie" />
-          <button aria-label={add} onClick={() => open(add)}>
-            <Plus size={30} />
-          </button>
-        </header>
-        <footer>
-          <div>
-            <div className="date">
-              {dateLabel(a.date)}
-              {a.place && " · " + a.place}
-            </div>
-            <h1>{a.title}</h1>
-          </div>
-          <button
-            aria-label={photos}
-            onClick={() => open(example ? add : photos)}
-          >
-            <Camera size={28} />
-          </button>
-        </footer>
-      </section>
-      <aside>
-        <div ref={strip} className="strip">
-          {a.photos.map((p, i) => (
+    <main className={a ? "" : "waiting"}>
+      {!a ? (
+        <section className="first">
+          <header>
+            <img className="brand" src="/logo.svg" alt="Noah & Émilie" />
             <button
-              key={p}
-              aria-label={"Photo " + (i + 1)}
-              aria-current={index === i}
-              onClick={() => N(i)}
+              onClick={() => open(account)}
+              aria-label="Mon compte et notifications"
             >
-              <img src={src(p)} alt="" />
+              {alerts ? <BellRing /> : <Bell />}
             </button>
-          ))}
-        </div>
-        <div className="tools">
-          <button onClick={() => open(grid)}>
-            {example
-              ? "Exemple · Nos sorties"
-              : items.length + " sortie" + (items.length > 1 ? "s" : "")}
-          </button>
-          <button
-            className={alerts ? "active" : ""}
-            onClick={() => open(account)}
-          >
-            {alerts ? <BellRing size={18} /> : <Bell size={18} />} {names[who]}
-          </button>
-          <button
-            onClick={() => open(example ? add : "Options")}
-            aria-label={example ? add : "Options"}
-          >
-            {example ? (
-              <>
-                <Plus size={16} />
-                Créer
-              </>
-            ) : (
-              <MoreHorizontal />
-            )}
-          </button>
-        </div>
-        <div className="thread">
-          {names.map((name, i) => (
-            <article key={i}>
-              {avatar(i)}
-              <div>
-                <div className="line">
-                  <button disabled={who !== i} onClick={() => rate(i)}>
-                    <b>{name}</b>
-                  </button>
-                  {ratings(a.scores[i], (s) => rate(i, s), who !== i)}
+          </header>
+          <div className="invitation">
+            <div className="duo">
+              {names.map((name, i) => (
+                <div key={i}>
+                  {who === i ? (
+                    <button
+                      className="myFace"
+                      aria-label="Modifier ma photo de profil"
+                      onClick={() => open(account)}
+                    >
+                      {avatar(i)}
+                      <span>
+                        <Camera size={17} />
+                      </span>
+                    </button>
+                  ) : (
+                    avatar(i)
+                  )}
+                  <b>{name}</b>
                 </div>
-                <button
-                  disabled={who !== i}
-                  className="note"
-                  onClick={() => rate(i)}
-                >
-                  {a.notes[i] ||
-                    (who !== i
-                      ? a.scores[i]
-                        ? ""
-                        : "En attente de sa note"
-                      : a.scores[i]
-                        ? "Ajouter un avis"
-                        : "Donner ma note")}
-                </button>
-              </div>
-            </article>
-          ))}
-          {a.messages.map((m, i) => (
-            <article key={i}>
-              {avatar(m.who)}
-              <div>
-                <b>{names[m.who]}</b>
-                <div>{m.text}</div>
-              </div>
-            </article>
-          ))}
-        </div>
-        <form
-          className="composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (example) {
-              open(add);
-              return;
-            }
-            if (msg.trim())
-              run(async () => {
-                await send("comment", { text: msg });
-                B("");
-                setTimeout(() => {
-                  const t = document.querySelector(".thread")!;
-                  t.scrollTop = t.scrollHeight;
-                }, 50);
-              });
-          }}
-        >
-          <button type="button" onClick={() => open(account)}>
-            {names[who]}
-          </button>
-          <input
-            aria-label="Commentaire"
-            maxLength={500}
-            placeholder={
-              example ? "Crée ta première sortie" : "Ajouter un commentaire…"
-            }
-            readOnly={example}
-            onClick={() => {
-              if (example) open(add);
+              ))}
+            </div>
+            <h1>En attente de notre première sortie</h1>
+            <button className="primary" onClick={() => open(add)}>
+              <Plus />
+              Ajouter une sortie
+            </button>
+            <button className="profileLink" onClick={() => open(account)}>
+              {portraits[who] ? "Mon profil" : "Ajouter ma photo de profil"}
+            </button>
+          </div>
+        </section>
+      ) : (
+        <>
+          <section
+            className="hero"
+            onTouchStart={(e) => (start.current = e.touches[0].clientX)}
+            onTouchEnd={(e) => {
+              const d = start.current - e.changedTouches[0].clientX;
+              if (Math.abs(d) > 45)
+                N(
+                  Math.max(
+                    0,
+                    Math.min(index + Math.sign(d), a.photos.length - 1),
+                  ),
+                );
             }}
-            value={msg}
-            onChange={(e) => B(e.target.value)}
-          />
-          <button
-            className="send"
-            disabled={busy || !msg.trim()}
-            aria-label="Envoyer"
           >
-            <Send size={17} />
-          </button>
-        </form>
-        {!mode && error && <p role="alert">{error}</p>}
-      </aside>
+            <img
+              key={a.photos[index]}
+              src={src(a.photos[index])}
+              alt={a.title}
+            />
+            <header>
+              <button aria-label={grid} onClick={() => open(grid)}>
+                <LayoutGrid />
+              </button>
+              <img className="brand" src="/logo.svg" alt="Noah &amp; Émilie" />
+              <button aria-label={add} onClick={() => open(add)}>
+                <Plus size={30} />
+              </button>
+            </header>
+            <footer>
+              <div>
+                <div className="date">
+                  {dateLabel(a.date)}
+                  {a.place && " · " + a.place}
+                </div>
+                <h1>{a.title}</h1>
+              </div>
+              <button aria-label={photos} onClick={() => open(photos)}>
+                <Camera size={28} />
+              </button>
+            </footer>
+          </section>
+          <aside>
+            <div ref={strip} className="strip">
+              {a.photos.map((p, i) => (
+                <button
+                  key={p}
+                  aria-label={"Photo " + (i + 1)}
+                  aria-current={index === i}
+                  onClick={() => N(i)}
+                >
+                  <img src={src(p)} alt="" />
+                </button>
+              ))}
+            </div>
+            <div className="tools">
+              <button onClick={() => open(grid)}>
+                {items.length + " sortie" + (items.length > 1 ? "s" : "")}
+              </button>
+              <button className="accountLink" onClick={() => open(account)}>
+                {avatar(who)}
+                {names[who]}
+                {alerts ? <BellRing size={16} /> : <Bell size={16} />}
+              </button>
+              <button onClick={() => open("Options")} aria-label="Options">
+                <MoreHorizontal />
+              </button>
+            </div>
+            <div className="thread">
+              {names.map((name, i) => (
+                <article key={i}>
+                  {avatar(i)}
+                  <div>
+                    <div className="line">
+                      <button disabled={who !== i} onClick={() => rate(i)}>
+                        <b>{name}</b>
+                      </button>
+                      {ratings(a.scores[i], (s) => rate(i, s), who !== i)}
+                    </div>
+                    <button
+                      disabled={who !== i}
+                      className="note"
+                      onClick={() => rate(i)}
+                    >
+                      {a.notes[i] ||
+                        (who !== i
+                          ? a.scores[i]
+                            ? ""
+                            : "En attente de sa note"
+                          : a.scores[i]
+                            ? "Ajouter un avis"
+                            : "Donner ma note")}
+                    </button>
+                  </div>
+                </article>
+              ))}
+              {a.messages.map((m, i) => (
+                <article key={i}>
+                  {avatar(m.who)}
+                  <div>
+                    <b>{names[m.who]}</b>
+                    <div>{m.text}</div>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <form
+              className="composer"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (msg.trim())
+                  run(async () => {
+                    await send("comment", { text: msg });
+                    B("");
+                    setTimeout(() => {
+                      const t = document.querySelector(".thread")!;
+                      t.scrollTop = t.scrollHeight;
+                    }, 50);
+                  });
+              }}
+            >
+              <button type="button" onClick={() => open(account)}>
+                {names[who]}
+              </button>
+              <input
+                aria-label="Commentaire"
+                maxLength={500}
+                placeholder="Ajouter un commentaire…"
+                value={msg}
+                onChange={(e) => B(e.target.value)}
+              />
+              <button
+                className="send"
+                disabled={busy || !msg.trim()}
+                aria-label="Envoyer"
+              >
+                <Send size={17} />
+              </button>
+            </form>
+            {!mode && error && <p role="alert">{error}</p>}
+          </aside>
+        </>
+      )}
       <dialog
         ref={dialog}
         onCancel={(e) => {
@@ -432,12 +573,6 @@ function Album({ who, logout }) {
                   </button>
                 ))}
               </div>
-              {example && (
-                <p>
-                  Le bowling est un exemple. Il disparaîtra dès votre première
-                  sortie.
-                </p>
-              )}
               <button className="primary" onClick={() => open(add)}>
                 Nouvelle sortie
               </button>
@@ -445,7 +580,27 @@ function Album({ who, logout }) {
           )}
           {mode === account && (
             <>
-              <b>{names[who]}</b>
+              <div className="profileHead">
+                {avatar(who)}
+                <b>{names[who]}</b>
+              </div>
+              <button
+                className="row"
+                onClick={() => open("Ma photo de profil")}
+              >
+                <Camera size={20} />
+                {portraits[who]
+                  ? "Modifier ma photo"
+                  : "Ajouter une photo de profil"}
+              </button>
+              {portraits[who] && (
+                <button
+                  className="row"
+                  onClick={() => open("Retirer ma photo ?")}
+                >
+                  Retirer ma photo
+                </button>
+              )}
               <p>
                 Reçois une alerte quand {names[1 - who]} ajoute des photos, un
                 commentaire ou une note.
@@ -484,6 +639,18 @@ function Album({ who, logout }) {
               </button>
             </>
           )}
+          {mode === "Ma photo de profil" && (
+            <PortraitEditor save={changePortrait} busy={busy} />
+          )}
+          {mode === "Retirer ma photo ?" && (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => changePortrait()}
+            >
+              Confirmer
+            </button>
+          )}
           {mode === "Options" &&
             [edit, photos, ...(a.photos.length > 1 ? [del] : []), remove].map(
               (m) => (
@@ -507,7 +674,7 @@ function Album({ who, logout }) {
                     } else {
                       await send("delete");
                       I("");
-                      N(items.length === 1 ? 4 : 0);
+                      N(0);
                       B("");
                     }
                   })
@@ -526,7 +693,7 @@ function Album({ who, logout }) {
                 value={note}
                 onChange={(e) => T(e.target.value)}
               />
-              {example && <p>Essai sur l’exemple, sans sauvegarde.</p>}
+
               <button
                 disabled={!stars || busy}
                 className="primary"
@@ -570,7 +737,7 @@ function Album({ who, logout }) {
                       required
                       name="title"
                       maxLength={55}
-                      placeholder="Le bowling"
+                      placeholder="Nom de la sortie"
                       defaultValue={mode === edit ? a.title : ""}
                     />
                   </label>

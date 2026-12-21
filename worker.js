@@ -186,6 +186,38 @@ async function handle(req, env, ctx) {
     401,
   );
   const who = session.who;
+  if (url.pathname === "/api/avatar") {
+    if (!write) {
+      const i = url.searchParams.get("user");
+      check(i === "0" || i === "1");
+      const file = await bucket.get("portrait/" + i);
+      check(file, "Photo indisponible.", 404);
+      return new Response(file.body, {
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    const form = await req.formData();
+    const key = "portrait/" + who;
+    if (form.get("remove") === "yes") await bucket.delete(key);
+    else {
+      const photo = form.get("photo");
+      check(
+        photo?.type === "image/jpeg" && photo.size <= 600000,
+        "Image trop volumineuse.",
+      );
+      const bytes = new Uint8Array(await photo.arrayBuffer());
+      check(
+        bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255,
+        "Image invalide.",
+      );
+      await bucket.put(key, bytes.buffer);
+    }
+    return reply({ portraits: bucket.portraits() });
+  }
   if (!write) {
     if (url.pathname === "/api/key")
       return reply((await keys(bucket)).publicKey);
@@ -203,7 +235,11 @@ async function handle(req, env, ctx) {
       });
     }
     const record = await bucket.get("album");
-    return reply({ who, items: record ? await record.json() : [] });
+    return reply({
+      who,
+      portraits: bucket.portraits(),
+      items: record ? await record.json() : [],
+    });
   }
   if (url.pathname === "/api/logout") {
     await bucket.delete("session/" + token);
@@ -345,6 +381,17 @@ class AlbumSQLite {
     this.sql = storage.sql;
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS album_parts (k TEXT, part INTEGER, version TEXT, data BLOB, PRIMARY KEY(k,part))",
+    );
+  }
+  portraits() {
+    return [0, 1].map(
+      (i) =>
+        this.sql
+          .exec(
+            "SELECT version FROM album_parts WHERE k=? AND part=0",
+            "portrait/" + i,
+          )
+          .toArray()[0]?.version || "",
     );
   }
   async get(key) {
